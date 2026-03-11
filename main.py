@@ -6,7 +6,7 @@ from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from telegram import Bot
 
 from bot.scheduler import run_cycle, run_discovery
-from config import CHECK_INTERVAL_MINUTES, TELEGRAM_TOKEN
+from config import CHECK_INTERVAL_MINUTES, SHOPEE_ENABLED, TELEGRAM_TOKEN
 from db import database as db
 from products import PRODUCTS
 
@@ -28,37 +28,29 @@ async def main() -> None:
     db.seed_monitored_products(PRODUCTS)
     logger.info(f"Produtos monitorados: {db.count_monitored_products()}")
 
+    # Inicializa browser Playwright (Shopee)
+    if SHOPEE_ENABLED:
+        from bot.shopee_scraper import init_browser
+        await init_browser()
+
     bot = Bot(token=TELEGRAM_TOKEN)
     bot_info = await bot.get_me()
     logger.info(f"Bot conectado: @{bot_info.username}")
 
+    sources = ["Zoom", "Mercado Livre", "KaBuM!"]
+    if SHOPEE_ENABLED:
+        sources.append("Shopee")
+    logger.info(f"Fontes ativas: {', '.join(sources)}")
+
     scheduler = AsyncIOScheduler()
-
-    # Ciclo de verificacao de precos
-    scheduler.add_job(
-        run_cycle,
-        trigger="interval",
-        minutes=CHECK_INTERVAL_MINUTES,
-        args=[bot],
-        id="price_check",
-    )
-
-    # Ciclo de descoberta de novos produtos (a cada 12h)
-    scheduler.add_job(
-        run_discovery,
-        trigger="interval",
-        hours=12,
-        id="product_discovery",
-    )
-
+    scheduler.add_job(run_cycle, trigger="interval", minutes=CHECK_INTERVAL_MINUTES, args=[bot], id="price_check")
+    scheduler.add_job(run_discovery, trigger="interval", hours=12, id="product_discovery")
     scheduler.start()
     logger.info(f"Scheduler iniciado - preco a cada {CHECK_INTERVAL_MINUTES}min / discovery a cada 12h")
 
-    # Executa primeiro ciclo imediatamente
     logger.info("Executando primeiro ciclo de precos...")
     await run_cycle(bot)
 
-    # Discovery na inicializacao para ja popular produtos
     logger.info("Executando primeiro ciclo de discovery...")
     await run_discovery()
 
@@ -66,6 +58,9 @@ async def main() -> None:
         await asyncio.Event().wait()
     except (KeyboardInterrupt, SystemExit):
         logger.info("Encerrando bot...")
+        if SHOPEE_ENABLED:
+            from bot.shopee_scraper import close_browser
+            await close_browser()
         scheduler.shutdown()
         logger.info("Bot encerrado.")
 

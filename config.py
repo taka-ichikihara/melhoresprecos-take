@@ -10,6 +10,9 @@ DB_PATH = os.getenv("DB_PATH", "data/prices.db")
 
 # WhatsApp — Evolution API
 WHATSAPP_ENABLED = os.getenv("WHATSAPP_ENABLED", "false").lower() == "true"
+
+# Scrapers opcionais
+SHOPEE_ENABLED = os.getenv("SHOPEE_ENABLED", "false").lower() == "true"
 EVOLUTION_BASE_URL = os.getenv("EVOLUTION_BASE_URL", "")
 EVOLUTION_API_KEY = os.getenv("EVOLUTION_API_KEY", "")
 EVOLUTION_INSTANCE = os.getenv("EVOLUTION_INSTANCE", "")
