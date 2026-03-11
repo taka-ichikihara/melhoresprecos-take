@@ -11,42 +11,31 @@ from bot.product_discovery import discover_new_products
 from bot.telegram_sender import send_alert
 from bot.whatsapp_sender import send_whatsapp_alert
 from bot.zoom_scraper import search_zoom
-from config import SHOPEE_ENABLED, TELEGRAM_CHANNEL, WHATSAPP_ENABLED
+from config import TELEGRAM_CHANNEL, WHATSAPP_ENABLED
 from db.database import add_monitored_product, get_monitored_products
 
 logger = logging.getLogger(__name__)
 
-
-def _get_scrapers() -> list:
-    scrapers = [
-        ("zoom", search_zoom),
-        ("mercadolivre", search_ml),
-        ("kabum", search_kabum),
-    ]
-    if SHOPEE_ENABLED:
-        from bot.shopee_scraper import search_shopee
-        scrapers.append(("shopee", search_shopee))
-    return scrapers
+SCRAPERS = [
+    ("zoom", search_zoom),
+    ("mercadolivre", search_ml),
+    ("kabum", search_kabum),
+]
 
 
 async def run_cycle(bot: Bot) -> None:
     products = get_monitored_products()
-    scrapers = _get_scrapers()
-    logger.info(f"[Ciclo] Iniciando - {len(products)} produtos / {len(scrapers)} fontes")
+    logger.info(f"[Ciclo] Iniciando - {len(products)} produtos / {len(SCRAPERS)} fontes")
     alerts_sent = 0
 
     shuffled_products = random.sample(products, len(products))
+    scrapers = list(SCRAPERS)
     random.shuffle(scrapers)
 
     for product in shuffled_products:
         for source_name, scraper_fn in scrapers:
             try:
-                # Shopee é async, demais são sync
-                if source_name == "shopee":
-                    offers = await scraper_fn(product["search_term"])
-                else:
-                    offers = scraper_fn(product["search_term"])
-
+                offers = scraper_fn(product["search_term"])
                 logger.debug(
                     f"[Ciclo] {product['name'][:30]} / {source_name}: {len(offers)} ofertas"
                 )
@@ -55,11 +44,9 @@ async def run_cycle(bot: Bot) -> None:
                 for alert in new_alerts:
                     description = generate_description(alert.offer.name)
 
-                    # Telegram (sempre)
                     await send_alert(bot, TELEGRAM_CHANNEL, alert)
                     logger.info(f"[Ciclo] Telegram: {alert.offer.name[:40]}")
 
-                    # WhatsApp (se habilitado)
                     if WHATSAPP_ENABLED:
                         try:
                             await send_whatsapp_alert(alert, description)
@@ -77,7 +64,6 @@ async def run_cycle(bot: Bot) -> None:
 
 
 async def run_discovery() -> None:
-    """Descobre novos produtos eletrônicos e adiciona ao monitoramento."""
     logger.info("[Discovery] Iniciando ciclo de descoberta...")
     new_products = discover_new_products()
     added = 0
