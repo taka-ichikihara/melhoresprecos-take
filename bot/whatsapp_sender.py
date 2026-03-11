@@ -22,15 +22,16 @@ _SOURCE_LABELS = {
 
 def _format_text(alert: PriceAlert, description: str) -> str:
     source_label = _SOURCE_LABELS.get(alert.offer.source, alert.offer.source.capitalize())
+    price_fmt = f"R$ {alert.current_price:,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")
     lines = [
-        "*OFERTA ENCONTRADA*\n",
+        "🛍️ *NOVA OFERTA ENCONTRADA*\n",
         f"*{alert.offer.name}*",
     ]
     if description:
         lines.append(f"_{description}_")
     lines += [
         "",
-        f"De: R$ {alert.previous_price:,.2f} -> Por: *R$ {alert.current_price:,.2f}* (-{alert.discount_pct}%)",
+        f"💰 *{price_fmt}*",
         "",
         f"*Loja:* {alert.offer.store}",
         f"*Via:* {source_label}",

@@ -23,6 +23,9 @@ SCRAPERS = [
 ]
 
 
+MAX_ALERTS_PER_CYCLE = 5  # evita flood de mensagens
+
+
 async def run_cycle(bot: Bot) -> None:
     products = get_monitored_products()
     logger.info(f"[Ciclo] Iniciando - {len(products)} produtos / {len(SCRAPERS)} fontes")
@@ -33,7 +36,13 @@ async def run_cycle(bot: Bot) -> None:
     random.shuffle(scrapers)
 
     for product in shuffled_products:
+        if alerts_sent >= MAX_ALERTS_PER_CYCLE:
+            logger.info(f"[Ciclo] Limite de {MAX_ALERTS_PER_CYCLE} alertas atingido, parando")
+            break
+
         for source_name, scraper_fn in scrapers:
+            if alerts_sent >= MAX_ALERTS_PER_CYCLE:
+                break
             try:
                 offers = scraper_fn(product["search_term"])
                 logger.debug(
@@ -42,6 +51,8 @@ async def run_cycle(bot: Bot) -> None:
                 new_alerts = process_offers(offers)
 
                 for alert in new_alerts:
+                    if alerts_sent >= MAX_ALERTS_PER_CYCLE:
+                        break
                     description = generate_description(alert.offer.name)
 
                     await send_alert(bot, TELEGRAM_CHANNEL, alert)

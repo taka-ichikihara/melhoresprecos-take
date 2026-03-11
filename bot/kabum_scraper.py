@@ -52,10 +52,21 @@ def _parse_next_data(html: str, search_term: str) -> list[Offer]:
                 if not name:
                     continue
 
-                price_raw = p.get("price") or p.get("priceFrom")
+                # Preferência: preço com desconto > preço normal > preço "de"
+                price_raw = (
+                    p.get("priceWithDiscount")
+                    or p.get("price")
+                    or p.get("priceFrom")
+                )
                 if not price_raw:
                     continue
-                price = float(str(price_raw).replace(",", "."))
+                # Se já é número (float/int da API JSON), usa direto
+                # Se for string BR ("1.299,99"), converte separadores
+                if isinstance(price_raw, (int, float)):
+                    price = float(price_raw)
+                else:
+                    price_str = str(price_raw).replace(".", "").replace(",", ".")
+                    price = float(price_str)
                 if price <= 0:
                     continue
 

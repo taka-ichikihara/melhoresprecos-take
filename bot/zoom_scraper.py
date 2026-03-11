@@ -42,6 +42,27 @@ class Offer:
         return f"Offer(name={self.name!r}, price={self.price}, store={self.store!r}, source={self.source!r})"
 
 
+def _parse_price(text: str) -> float | None:
+    """Extrai preço de texto BR (R$ 1.299,90) ou US (1299.90).
+    Pega apenas o primeiro número válido encontrado para evitar parsear
+    texto concatenado com preço original + preço parcelado."""
+    text = text.strip()
+    # Procura padrão BR: dígitos com pontos de milhar e vírgula decimal — ex: 1.299,90
+    m = re.search(r"(\d{1,3}(?:\.\d{3})*),(\d{2})", text)
+    if m:
+        integer_part = m.group(1).replace(".", "")
+        return float(f"{integer_part}.{m.group(2)}")
+    # Padrão sem centavos — ex: 1.299 ou 1299
+    m = re.search(r"(\d{1,3}(?:\.\d{3})+)(?!\d)", text)
+    if m:
+        return float(m.group(1).replace(".", ""))
+    # Padrão simples — ex: 1299 ou 299
+    m = re.search(r"\d+", text)
+    if m:
+        return float(m.group(0))
+    return None
+
+
 def search_zoom(search_term: str) -> list[Offer]:
     headers = {
         "User-Agent": random.choice(USER_AGENTS),
@@ -87,13 +108,16 @@ def _parse_card(card) -> "Offer | None":
             return None
         name = name_el.get_text(strip=True)
 
-        # Preço — formato "R$ 3.999,99"
-        price_el = card.select_one("[class*=Price], [class*=price]")
+        # Preço — tenta seletores do mais específico ao mais genérico
+        price_el = (
+            card.select_one("[class*=priceSales], [class*=price-sales], [class*=priceValue]")
+            or card.select_one("[class*=Price] [class*=value], [class*=price] [class*=value]")
+            or card.select_one("[class*=Price], [class*=price]")
+        )
         if not price_el:
             return None
-        price_text = re.sub(r"[^\d,]", "", price_el.get_text(strip=True))
-        price = float(price_text.replace(",", "."))
-        if price <= 0:
+        price = _parse_price(price_el.get_text(strip=True))
+        if price is None or price <= 0:
             return None
 
         # Link relativo → absoluto

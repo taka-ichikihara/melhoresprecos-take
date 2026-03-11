@@ -17,18 +17,18 @@ _SOURCE_LABELS = {
 
 def _format_message(alert: PriceAlert) -> str:
     source_label = _SOURCE_LABELS.get(alert.offer.source, alert.offer.source.capitalize())
+    price_fmt = f"R$ {alert.current_price:,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")
     return (
-        f"<b>OFERTA ENCONTRADA</b>\n\n"
+        f"🛍️ <b>NOVA OFERTA ENCONTRADA</b>\n\n"
         f"<b>{alert.offer.name}</b>\n\n"
-        f"De: <s>R$ {alert.previous_price:,.2f}</s>\n"
-        f"Por: <b>R$ {alert.current_price:,.2f}</b> (-{alert.discount_pct}%)\n\n"
-        f"<b>Loja:</b> {alert.offer.store}\n"
-        f"<b>Via:</b> {source_label}"
+        f"💰 <b>{price_fmt}</b>\n\n"
+        f"🏪 <b>Loja:</b> {alert.offer.store}\n"
+        f"📡 <b>Via:</b> {source_label}"
     )
 
 
 def _build_button(url: str) -> InlineKeyboardMarkup:
-    return InlineKeyboardMarkup([[InlineKeyboardButton("Ver oferta", url=url)]])
+    return InlineKeyboardMarkup([[InlineKeyboardButton("🔗 Ver oferta", url=url)]])
 
 
 async def send_alert(bot: Bot, channel_id: str, alert: PriceAlert) -> None:
