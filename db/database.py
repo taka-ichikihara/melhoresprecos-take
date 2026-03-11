@@ -47,6 +47,15 @@ def init() -> None:
                 description  TEXT NOT NULL,
                 created_at   TEXT DEFAULT (datetime('now'))
             );
+
+            CREATE TABLE IF NOT EXISTS monitored_products (
+                id          TEXT PRIMARY KEY,
+                name        TEXT NOT NULL,
+                search_term TEXT NOT NULL,
+                source      TEXT DEFAULT 'seed',
+                added_at    TEXT DEFAULT (datetime('now')),
+                active      INTEGER DEFAULT 1
+            );
         """)
     finally:
         conn.close()
@@ -149,5 +158,71 @@ def save_product_description(product_name: str, description: str) -> None:
             (product_name, description),
         )
         conn.commit()
+    finally:
+        conn.close()
+
+
+# ─── Monitored Products (lista dinâmica) ──────────────────────────────────────
+
+def seed_monitored_products(products: list) -> None:
+    """Insere os produtos seed (hardcoded) se não existirem."""
+    conn = get_connection()
+    try:
+        for p in products:
+            pid = hashlib.md5(p["search_term"].encode()).hexdigest()
+            conn.execute(
+                "INSERT OR IGNORE INTO monitored_products (id, name, search_term, source) VALUES (?, ?, ?, 'seed')",
+                (pid, p["name"], p["search_term"]),
+            )
+        conn.commit()
+    finally:
+        conn.close()
+
+
+def get_monitored_products() -> list:
+    """Retorna todos os produtos ativos para monitorar."""
+    conn = get_connection()
+    try:
+        rows = conn.execute(
+            "SELECT name, search_term FROM monitored_products WHERE active = 1"
+        ).fetchall()
+        return [{"name": row["name"], "search_term": row["search_term"]} for row in rows]
+    finally:
+        conn.close()
+
+
+def add_monitored_product(name: str, search_term: str, source: str = "discovery") -> bool:
+    """Adiciona produto ao monitoramento. Retorna True se foi inserido."""
+    pid = hashlib.md5(search_term.encode()).hexdigest()
+    conn = get_connection()
+    try:
+        cursor = conn.execute(
+            "INSERT OR IGNORE INTO monitored_products (id, name, search_term, source) VALUES (?, ?, ?, ?)",
+            (pid, name, search_term, source),
+        )
+        conn.commit()
+        return cursor.rowcount > 0
+    finally:
+        conn.close()
+
+
+def count_monitored_products() -> int:
+    conn = get_connection()
+    try:
+        row = conn.execute(
+            "SELECT COUNT(*) as c FROM monitored_products WHERE active = 1"
+        ).fetchone()
+        return int(row["c"])
+    finally:
+        conn.close()
+
+
+def get_monitored_search_terms() -> set:
+    conn = get_connection()
+    try:
+        rows = conn.execute(
+            "SELECT search_term FROM monitored_products WHERE active = 1"
+        ).fetchall()
+        return {row["search_term"] for row in rows}
     finally:
         conn.close()

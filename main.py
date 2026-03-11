@@ -5,9 +5,10 @@ import sys
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from telegram import Bot
 
-from bot.scheduler import run_cycle
+from bot.scheduler import run_cycle, run_discovery
 from config import CHECK_INTERVAL_MINUTES, TELEGRAM_TOKEN
 from db import database as db
+from products import PRODUCTS
 
 logging.basicConfig(
     level=logging.INFO,
@@ -24,12 +25,16 @@ async def main() -> None:
 
     logger.info("Inicializando banco de dados...")
     db.init()
+    db.seed_monitored_products(PRODUCTS)
+    logger.info(f"Produtos monitorados: {db.count_monitored_products()}")
 
     bot = Bot(token=TELEGRAM_TOKEN)
     bot_info = await bot.get_me()
     logger.info(f"Bot conectado: @{bot_info.username}")
 
     scheduler = AsyncIOScheduler()
+
+    # Ciclo de verificacao de precos
     scheduler.add_job(
         run_cycle,
         trigger="interval",
@@ -37,14 +42,26 @@ async def main() -> None:
         args=[bot],
         id="price_check",
     )
+
+    # Ciclo de descoberta de novos produtos (a cada 12h)
+    scheduler.add_job(
+        run_discovery,
+        trigger="interval",
+        hours=12,
+        id="product_discovery",
+    )
+
     scheduler.start()
-    logger.info(f"Scheduler iniciado - ciclos a cada {CHECK_INTERVAL_MINUTES} min")
+    logger.info(f"Scheduler iniciado - preco a cada {CHECK_INTERVAL_MINUTES}min / discovery a cada 12h")
 
     # Executa primeiro ciclo imediatamente
-    logger.info("Executando primeiro ciclo...")
+    logger.info("Executando primeiro ciclo de precos...")
     await run_cycle(bot)
 
-    # Mantém o bot rodando
+    # Discovery na inicializacao para ja popular produtos
+    logger.info("Executando primeiro ciclo de discovery...")
+    await run_discovery()
+
     try:
         await asyncio.Event().wait()
     except (KeyboardInterrupt, SystemExit):
