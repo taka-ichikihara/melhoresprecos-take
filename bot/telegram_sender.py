@@ -8,8 +8,15 @@ from bot.price_engine import PriceAlert
 logger = logging.getLogger(__name__)
 
 
+_SOURCE_LABELS = {
+    "zoom": "Zoom.com.br",
+    "mercadolivre": "Mercado Livre",
+    "kabum": "KaBuM!",
+}
+
+
 def _format_message(alert: PriceAlert) -> str:
-    source_label = "Zoom.com.br" if alert.offer.source == "zoom" else "Mercado Livre"
+    source_label = _SOURCE_LABELS.get(alert.offer.source, alert.offer.source.capitalize())
     return (
         f"<b>OFERTA ENCONTRADA</b>\n\n"
         f"<b>{alert.offer.name}</b>\n\n"

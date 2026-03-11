@@ -13,8 +13,15 @@ from config import (
 logger = logging.getLogger(__name__)
 
 
+_SOURCE_LABELS = {
+    "zoom": "Zoom.com.br",
+    "mercadolivre": "Mercado Livre",
+    "kabum": "KaBuM!",
+}
+
+
 def _format_text(alert: PriceAlert, description: str) -> str:
-    source_label = "Zoom.com.br" if alert.offer.source == "zoom" else "Mercado Livre"
+    source_label = _SOURCE_LABELS.get(alert.offer.source, alert.offer.source.capitalize())
     lines = [
         "*OFERTA ENCONTRADA*\n",
         f"*{alert.offer.name}*",
