@@ -15,16 +15,31 @@ _SOURCE_LABELS = {
 }
 
 
+def _fmt_price(value: float) -> str:
+    return f"R$ {value:,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")
+
+
 def _format_message(alert: PriceAlert) -> str:
     source_label = _SOURCE_LABELS.get(alert.offer.source, alert.offer.source.capitalize())
-    price_fmt = f"R$ {alert.current_price:,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")
-    return (
-        f"🛍️ <b>NOVA OFERTA ENCONTRADA</b>\n\n"
-        f"<b>{alert.offer.name}</b>\n\n"
-        f"💰 <b>{price_fmt}</b>\n\n"
-        f"🏪 <b>Loja:</b> {alert.offer.store}\n"
-        f"📡 <b>Via:</b> {source_label}"
-    )
+    price_fmt = _fmt_price(alert.current_price)
+
+    lines = [
+        "🛍️ <b>NOVA OFERTA ENCONTRADA</b>\n",
+        f"<b>{alert.offer.name}</b>\n",
+        f"💰 <b>{price_fmt}</b>",
+        f"🏪 <b>Melhor loja:</b> {alert.offer.store}",
+        f"📡 <b>Via:</b> {source_label}",
+    ]
+
+    # Comparação entre as demais lojas encontradas
+    other_offers = [o for o in alert.all_offers if o.store.lower() != alert.offer.store.lower()]
+    if other_offers:
+        lines.append("\n📊 <b>Comparação de preços:</b>")
+        lines.append(f"  ✅ {alert.offer.store}: <b>{price_fmt}</b> ← mais barato")
+        for o in other_offers[:4]:
+            lines.append(f"  • {o.store}: {_fmt_price(o.price)}")
+
+    return "\n".join(lines)
 
 
 def _build_button(url: str) -> InlineKeyboardMarkup:
@@ -32,15 +47,16 @@ def _build_button(url: str) -> InlineKeyboardMarkup:
 
 
 async def send_alert(bot: Bot, channel_id: str, alert: PriceAlert) -> None:
-    caption = _format_message(alert)
+    text = _format_message(alert)
     reply_markup = _build_button(alert.offer.url)
 
+    # Telegram busca a imagem direto do CDN da loja — não passa pelo VPS
     if alert.offer.image_url:
         try:
             await bot.send_photo(
                 chat_id=channel_id,
                 photo=alert.offer.image_url,
-                caption=caption,
+                caption=text,
                 reply_markup=reply_markup,
                 parse_mode="HTML",
             )
@@ -49,11 +65,10 @@ async def send_alert(bot: Bot, channel_id: str, alert: PriceAlert) -> None:
         except TelegramError as e:
             logger.warning(f"[Telegram] Foto falhou, enviando texto: {e}")
 
-    # Fallback — texto puro
     try:
         await bot.send_message(
             chat_id=channel_id,
-            text=caption,
+            text=text,
             reply_markup=reply_markup,
             parse_mode="HTML",
         )

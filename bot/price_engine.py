@@ -1,3 +1,4 @@
+import hashlib
 import logging
 
 from bot.zoom_scraper import Offer
@@ -7,7 +8,7 @@ logger = logging.getLogger(__name__)
 
 
 class PriceAlert:
-    __slots__ = ("offer", "previous_price", "current_price", "is_new")
+    __slots__ = ("offer", "previous_price", "current_price", "is_new", "all_offers")
 
     def __init__(
         self,
@@ -15,59 +16,56 @@ class PriceAlert:
         previous_price: float,
         current_price: float,
         is_new: bool = False,
+        all_offers: list | None = None,
     ) -> None:
         self.offer = offer
         self.previous_price = previous_price
         self.current_price = current_price
         self.is_new = is_new
-
-    @property
-    def discount_pct(self) -> float:
-        if self.previous_price <= 0:
-            return 0.0
-        return round((1 - self.current_price / self.previous_price) * 100, 1)
+        self.all_offers = all_offers or []
 
     def __repr__(self) -> str:
-        tag = "NOVO" if self.is_new else f"-{self.discount_pct}%"
         return (
             f"PriceAlert({self.offer.name!r}, "
-            f"{self.previous_price} -> {self.current_price}, "
-            f"{tag})"
+            f"R${self.current_price:.2f} @ {self.offer.store}, "
+            f"{len(self.all_offers)} lojas comparadas)"
         )
 
 
-def process_offers(offers: list[Offer]) -> list[PriceAlert]:
+def _best_per_store(offers: list[Offer]) -> list[Offer]:
+    """Retorna o menor preço de cada loja, ordenado do mais barato ao mais caro."""
+    best: dict[str, Offer] = {}
+    for o in offers:
+        key = o.store.lower()
+        if key not in best or o.price < best[key].price:
+            best[key] = o
+    return sorted(best.values(), key=lambda o: o.price)
+
+
+def process_product_offers(search_term: str, all_offers: list[Offer]) -> "PriceAlert | None":
     """
-    Compara preços recebidos com histórico no DB.
-    Retorna alerta somente para NOVOS produtos (primeira aparição).
-
-    Regras:
-    - Primeira aparição → ALERTAR como novo produto
-    - Produto já visto → atualizar preço no DB, sem alerta
+    Compara ofertas de TODAS as lojas para um produto.
+    Encontra o mais barato e alerta somente se este produto ainda não foi enviado.
     """
-    alerts: list[PriceAlert] = []
+    if not all_offers:
+        return None
 
-    for offer in offers:
-        offer_id = db.generate_offer_id(offer.url)
+    product_id = hashlib.md5(search_term.encode()).hexdigest()
 
-        try:
-            last_price = db.get_last_price(offer_id)
+    if db.was_alert_sent(product_id):
+        return None
 
-            if last_price is None:
-                # Primeiro aparição → salvar e ALERTAR como novo produto
-                db.save_price(
-                    offer_id, offer.price, offer.name, offer.url, offer.store, offer.source
-                )
-                db.mark_alert_sent(offer_id)
-                alerts.append(PriceAlert(offer, offer.price, offer.price, is_new=True))
-                logger.info(f"[Engine] Novo produto: {offer.name[:50]} — R${offer.price:.2f}")
-            else:
-                # Produto já conhecido → só atualizar preço, sem alerta
-                db.save_price(
-                    offer_id, offer.price, offer.name, offer.url, offer.store, offer.source
-                )
+    ranked = _best_per_store(all_offers)
+    cheapest = ranked[0]
 
-        except Exception as e:
-            logger.error(f"[Engine] Erro ao processar '{offer.name[:40]}': {e}")
+    db.save_price(
+        product_id, cheapest.price, cheapest.name, cheapest.url, cheapest.store, cheapest.source
+    )
+    db.mark_alert_sent(product_id)
 
-    return alerts
+    logger.info(
+        f"[Engine] Novo: {cheapest.name[:50]} — R${cheapest.price:.2f} @ {cheapest.store} "
+        f"({len(ranked)} lojas comparadas)"
+    )
+
+    return PriceAlert(cheapest, cheapest.price, cheapest.price, is_new=True, all_offers=ranked)
