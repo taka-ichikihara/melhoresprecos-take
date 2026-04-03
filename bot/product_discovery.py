@@ -69,7 +69,7 @@ _USER_AGENTS = [
     "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36",
 ]
 
-MAX_PRODUCTS = 80  # Limite total de produtos monitorados
+MAX_PRODUCTS = 200  # Limite total de produtos monitorados
 
 
 def _search_zoom(term: str) -> list:
@@ -84,7 +84,7 @@ def _search_zoom(term: str) -> list:
             resp = client.get(url, headers=headers)
             resp.raise_for_status()
         soup = BeautifulSoup(resp.text, "lxml")
-        cards = soup.select("[class*=Root_OrqProductCard]")[:3]
+        cards = soup.select("[class*=Root_OrqProductCard]")[:5]
         products = []
         for card in cards:
             title_el = card.select_one("[class*=Title]")
@@ -125,7 +125,7 @@ def discover_new_products() -> list:
             break
         found = _search_zoom(term)
         for p in found:
-            key = p["search_term"].lower()[:30]
+            key = p["search_term"].lower()[:50]
             if not any(key in ex.lower() for ex in existing):
                 new_products.append(p)
                 existing.add(p["search_term"])

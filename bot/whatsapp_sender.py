@@ -2,7 +2,7 @@ import logging
 
 import httpx
 
-from bot.price_engine import PriceAlert
+from bot.zoom_scraper import Offer
 from config import (
     EVOLUTION_API_KEY,
     EVOLUTION_BASE_URL,
@@ -24,33 +24,19 @@ def _fmt_price(value: float) -> str:
     return f"R$ {value:,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")
 
 
-def _format_text(alert: PriceAlert, description: str) -> str:
-    source_label = _SOURCE_LABELS.get(alert.offer.source, alert.offer.source.capitalize())
-    price_fmt = _fmt_price(alert.current_price)
+def _format_text(offer: Offer) -> str:
+    source_label = _SOURCE_LABELS.get(offer.source, offer.source.capitalize())
+    price_fmt = _fmt_price(offer.price)
 
     lines = [
-        "🛍️ *NOVA OFERTA ENCONTRADA*\n",
-        f"*{alert.offer.name}*",
-    ]
-    if description:
-        lines.append(f"_{description}_")
-
-    lines += [
+        "🛍️ *MELHOR PREÇO ENCONTRADO*\n",
+        f"*{offer.name}*",
         "",
         f"💰 *{price_fmt}*",
-        f"*Melhor loja:* {alert.offer.store}",
+        f"*Loja:* {offer.store}",
         f"*Via:* {source_label}",
+        f"\n{offer.url}",
     ]
-
-    # Comparação entre as demais lojas encontradas
-    other_offers = [o for o in alert.all_offers if o.store.lower() != alert.offer.store.lower()]
-    if other_offers:
-        lines.append("\n📊 *Comparação de preços:*")
-        lines.append(f"  ✅ {alert.offer.store}: *{price_fmt}* ← mais barato")
-        for o in other_offers[:4]:
-            lines.append(f"  • {o.store}: {_fmt_price(o.price)}")
-
-    lines.append(f"\n{alert.offer.url}")
     return "\n".join(lines)
 
 
@@ -62,12 +48,11 @@ def _base_url() -> str:
     return EVOLUTION_BASE_URL.rstrip("/")
 
 
-async def send_whatsapp_alert(alert: PriceAlert, description: str = "") -> None:
-    text = _format_text(alert, description)
-
+async def send_whatsapp_alert(offer: Offer) -> None:
+    text = _format_text(offer)
     try:
         _send_text(text)
-        logger.info(f"[WhatsApp] Alerta enviado: {alert.offer.name[:40]}")
+        logger.info(f"[WhatsApp] Alerta enviado: {offer.name[:40]}")
     except Exception as e:
         logger.error(f"[WhatsApp] Falha ao enviar alerta: {e}")
 

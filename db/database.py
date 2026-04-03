@@ -217,6 +217,116 @@ def count_monitored_products() -> int:
         conn.close()
 
 
+_CATEGORY_KEYWORDS: dict[str, list[str]] = {
+    "eletronicos": [
+        "smartphone", "iphone", "celular", "samsung galaxy", "motorola",
+        "smart tv", "televisor", "tablet", "ipad",
+        "fone", "headphone", "earbuds", "airpods", "soundbar", "caixa de som",
+        "playstation", "xbox", "nintendo", "console", "videogame",
+        "camera", "mirrorless", "gopro", "drone", "dji",
+        "smartwatch", "apple watch", "galaxy watch",
+    ],
+    "informatica": [
+        "notebook", "laptop", "ultrabook",
+        "teclado", "mouse", "mousepad",
+        "monitor", "headset gamer",
+        "placa de video", "gpu", "rtx", " rx ",
+        "processador", "ryzen", "intel core",
+        "ssd", "nvme", "hd externo", "pen drive",
+        "memoria ram", "ddr4", "ddr5",
+        "fonte atx", "gabinete", "cooler",
+        "roteador", "wi-fi", "wifi",
+        "impressora",
+    ],
+    "casa": [
+        "aspirador", "robô", "robo",
+        "ar condicionado", "split", "inverter",
+        "geladeira", "refrigerador",
+        "fogão", "fogao", "cooktop",
+        "micro-ondas", "microondas",
+        "lavadora", "maquina de lavar",
+        "secadora",
+        "liquidificador", "batedeira", "cafeteira",
+        "ventilador", "climatizador",
+        "purificador",
+    ],
+}
+
+
+def get_deals_by_category(category: str, limit: int = 12) -> list[dict]:
+    """Retorna produtos com queda de preço filtrados por categoria.
+    Se não houver quedas, retorna os produtos mais recentes da categoria."""
+    if category not in _CATEGORY_KEYWORDS:
+        return []
+    keywords = _CATEGORY_KEYWORDS[category]
+    conn = get_connection()
+    try:
+        rows = conn.execute("""
+            SELECT p.id, p.name, p.url, p.last_price,
+                   MAX(ph.price) AS max_price,
+                   (SELECT ph2.store FROM price_history ph2
+                    WHERE ph2.product_id = p.id
+                    ORDER BY ph2.checked_at DESC LIMIT 1) AS store
+            FROM products p
+            JOIN price_history ph ON ph.product_id = p.id
+            WHERE p.last_price IS NOT NULL AND p.last_price > 0
+            GROUP BY p.id
+            HAVING p.last_price < MAX(ph.price)
+            ORDER BY (MAX(ph.price) - p.last_price) / MAX(ph.price) DESC
+            LIMIT 300
+        """).fetchall()
+
+        result = _filter_by_keywords(rows, keywords, limit, with_discount=True)
+
+        if not result:
+            fallback = conn.execute("""
+                SELECT p.id, p.name, p.url, p.last_price,
+                       NULL AS max_price,
+                       (SELECT ph2.store FROM price_history ph2
+                        WHERE ph2.product_id = p.id
+                        ORDER BY ph2.checked_at DESC LIMIT 1) AS store
+                FROM products p
+                WHERE p.last_price IS NOT NULL AND p.last_price > 0
+                ORDER BY p.last_checked DESC
+                LIMIT 300
+            """).fetchall()
+            result = _filter_by_keywords(fallback, keywords, limit, with_discount=False)
+
+        return result
+    finally:
+        conn.close()
+
+
+def _filter_by_keywords(
+    rows: list,
+    keywords: list[str],
+    limit: int,
+    with_discount: bool,
+) -> list[dict]:
+    result = []
+    for row in rows:
+        name_lower = row["name"].lower()
+        if any(kw in name_lower for kw in keywords):
+            item: dict = {
+                "name": row["name"],
+                "price": row["last_price"],
+                "store": row["store"] or "Ver loja",
+                "url": row["url"],
+            }
+            if with_discount and row["max_price"] and row["max_price"] > row["last_price"]:
+                item["old_price"] = row["max_price"]
+                item["discount"] = round(
+                    (1 - row["last_price"] / row["max_price"]) * 100
+                )
+            else:
+                item["old_price"] = None
+                item["discount"] = None
+            result.append(item)
+            if len(result) >= limit:
+                break
+    return result
+
+
 def get_monitored_search_terms() -> set:
     conn = get_connection()
     try:
